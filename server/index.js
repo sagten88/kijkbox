@@ -1031,6 +1031,17 @@ app.post('/api/play-error', requireUser, (req, res) => {
   res.json({ ok: true });
 });
 
+// Haperingen bij live kijken (zie playLog in de speler): waar de speler stond en wat er klaarstond.
+app.post('/api/play-log', requireUser, (req, res) => {
+  const { itemId, kind, behind, ahead, hole, skipped } = req.body ?? {};
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : '-');
+  const ua = req.get('user-agent') ?? '';
+  const device = /KijkboxTV/.test(ua) ? 'tv-app' : /iPhone|iPad|Android|Windows|Macintosh/.exec(ua)?.[0] ?? 'onbekend';
+  console.log(`Speler live item ${Number(itemId)} (${device}): ${logText(kind, 12)}, ${num(behind)} s achter live, `
+    + `${num(ahead)} s klaar${hole === undefined ? '' : `, gaatje ${num(hole)} s`}${Number(skipped) > 0 ? ` (+${Number(skipped)} sinds vorige melding)` : ''}`);
+  res.json({ ok: true });
+});
+
 app.post('/api/play-release', requireUser, (req, res) => {
   if (validCid(req.body?.cid)) {
     releaseViewer(req.body.cid);

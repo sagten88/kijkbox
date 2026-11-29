@@ -2,6 +2,11 @@
 
 Alle versies van Kijkbox, de nieuwste bovenaan. Dezelfde tekst zie je na een update in Kijkbox zelf.
 
+## 1.7.4 (2026-11-29)
+
+- Live: geen korte "Bufferen…"-flitsen meer als de provider druk is. Sommige tv's melden dat ze wachten terwijl er nog genoeg video klaarstaat; Kijkbox zette het beeld dan even stil (soms een halve seconde, soms 10 seconden). Nu speelt hij gewoon door en duwt hij het beeld alleen een heel klein stukje vooruit als het echt blijft hangen. Een klein gaatje in de buffer slaat hij over in plaats van te gaan bufferen.
+- Live: haperingen op de tv en onrust bij de provider komen kort in het logboek van de server, zodat een volgende hapering precies te volgen is.
+
 ## 1.7.3 (2026-11-26)
 
 - Live: lopen beeld en geluid uit elkaar (gezien na een tijdsprong bij de provider: het geluid liep 50 seconden voor), dan merkt Kijkbox dat binnen enkele seconden en zet het omzetten opnieuw op gang. Je ziet even een hapering, daarna is het weer gelijk.

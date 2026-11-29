@@ -285,11 +285,14 @@ async function feedLive(session, proc) {
   proc.stdin.on('error', () => {});
   let failures = 0;
   let lastData = Date.now();
+  let lastOut = Date.now();
+  let connects = 0;
   while (alive()) {
     const controller = new AbortController();
     session.feedAbort = controller;
     dedupe.reconnect();
     const droppedBefore = dedupe.droppedBytes;
+    if (connects++) feedStat(session, { reconnects: 1 });
     try {
       const { res } = await open(session.url, { ...requestOptions(session.item), signal: controller.signal, timeout: 15000 });
       if (res.statusCode !== 200) {
@@ -301,6 +304,11 @@ async function feedLive(session, proc) {
         const out = dedupe.push(chunk);
         lastData = Date.now();
         failures = 0;
+        if (out.length) {
+          // Hoe lang er niets nieuws naar ffmpeg ging (wegvallen plus de weggegooide herhaling).
+          feedStat(session, { gap: Date.now() - lastOut });
+          lastOut = Date.now();
+        }
         if (out.length && !proc.stdin.write(out)) {
           await Promise.race([new Promise((resolve) => proc.stdin.once('drain', resolve)), exited]);
         }
@@ -314,10 +322,7 @@ async function feedLive(session, proc) {
     } finally {
       controller.abort();
     }
-    const skipped = dedupe.droppedBytes - droppedBefore;
-    if (skipped > 1024 * 1024) {
-      console.log(`Live item ${session.item.id}: ${(skipped / 1048576).toFixed(1)} MB herhaalde video van de provider overgeslagen`);
-    }
+    feedStat(session, { dropped: dedupe.droppedBytes - droppedBefore });
     if (!alive()) break;
     // Lukt het al een halve minuut niet, dan ffmpeg stoppen; restartLive regelt de rest.
     if (Date.now() - lastData > FEED_STALL) {
@@ -328,6 +333,25 @@ async function feedLive(session, proc) {
     // opnieuw proberen (0,4 / 0,8 / 1,2 … s, hooguit 3 s) in plaats van 1 / 2 / 4 s.
     await sleep(failures ? Math.min(400 * failures, 3000) : 200);
   }
+}
+
+/**
+ * Hoe onrustig de provider levert: hooguit één regel per minuut in het logboek, en alleen als er
+ * iets gebeurde. Zo is achteraf te zien of een hapering bij de kijker samenviel met de provider.
+ */
+const FEED_REPORT_MS = 60000;
+export function feedStat(session, { reconnects = 0, gap = 0, dropped = 0 }, now = Date.now()) {
+  const s = (session.feedStats ??= { reconnects: 0, gap: 0, dropped: 0, since: now });
+  s.reconnects += reconnects;
+  s.gap = Math.max(s.gap, gap);
+  s.dropped += dropped;
+  if (now - s.since < FEED_REPORT_MS) return null;
+  session.feedStats = { reconnects: 0, gap: 0, dropped: 0, since: now };
+  if (!s.reconnects && s.gap <= 3000 && s.dropped <= 1024 * 1024) return null;
+  const line = `Live item ${session.item.id}: provider ${s.reconnects}× opnieuw verbonden in ${Math.round((now - s.since) / 1000)} s, `
+    + `langste stilte ${(s.gap / 1000).toFixed(1)} s, ${(s.dropped / 1048576).toFixed(1)} MB herhaling overgeslagen`;
+  console.log(line);
+  return line;
 }
 
 function launch(session) {

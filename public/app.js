@@ -1558,12 +1558,71 @@ function stopRebuffer() {
   player.rebufferTimer = null;
 }
 
+// Een 'waiting' terwijl er nog seconden video klaarstaan, is geen lege buffer maar een hapering van
+// het apparaat (tv's melden dat soms als er een golf segmenten tegelijk binnenkomt). Dan niet
+// pauzeren en geen "Bufferen…" tonen: dat gaf telkens een flits van een halve seconde, of zelfs 10
+// seconden wachten. Staat het beeld na HICCUP_MS nog stil, dan een klein duwtje vooruit.
+const HICCUP_BUFFER = 3;
+const HICCUP_MS = 1500;
+// Een gaatje in de buffer tot zo groot springt de speler zelf over in plaats van te gaan bufferen.
+const HOLE_MAX = 2;
+
+/** Begin van het volgende stuk buffer, als de speler in een gaatje staat met video vlak erna. */
+function holeAhead() {
+  const t = video.currentTime;
+  const { buffered } = video;
+  for (let i = 0; i < buffered.length; i++) {
+    if (buffered.start(i) <= t && t < buffered.end(i) - 0.1) return null;
+  }
+  for (let i = 0; i < buffered.length; i++) {
+    const s = buffered.start(i);
+    if (s > t && s - t <= HOLE_MAX && buffered.end(i) - s >= 1) return s;
+  }
+  return null;
+}
+
+// Haperingen ook in het logboek van de server, zodat te zien is wat er op de tv gebeurde.
+// Hooguit één melding per 10 seconden; wat daartussen valt, telt mee in de volgende.
+const playLogState = { last: 0, skipped: 0 };
+function playLog(kind, extra = {}) {
+  const now = Date.now();
+  if (now - playLogState.last < 10000) {
+    playLogState.skipped += 1;
+    return;
+  }
+  playLogState.last = now;
+  const body = {
+    itemId: player.item?.id, kind, skipped: playLogState.skipped,
+    behind: Math.round(behindLive()), ahead: Math.round(bufferedAhead() * 10) / 10, ...extra,
+  };
+  playLogState.skipped = 0;
+  navigator.sendBeacon('/api/play-log', new Blob([JSON.stringify(body)], { type: 'application/json' }));
+}
+
 video.addEventListener('waiting', () => {
   // Staat hij op pauze, dan niet bufferen: anders gaat hij daarna vanzelf weer spelen.
   // (Sommige tv's melden 'waiting' ook vlak na het pauzeren.)
   if (video.paused) return;
   if (!player.hls || !player.started || player.item?.type !== 'live' || video.seeking || player.rebufferTimer) return;
   const seq = player.seq;
+  if (bufferedAhead() >= HICCUP_BUFFER) {
+    if (player.hiccupTimer) return;
+    const stuckAt = video.currentTime;
+    player.hiccupTimer = setTimeout(() => {
+      player.hiccupTimer = null;
+      if (seq !== player.seq || video.paused || video.seeking || video.currentTime > stuckAt + 0.1) return;
+      playLog('hapering');
+      video.currentTime = (holeAhead() ?? video.currentTime) + 0.05;
+    }, HICCUP_MS);
+    return;
+  }
+  const hole = holeAhead();
+  if (hole !== null) {
+    playLog('gat', { hole: Math.round((hole - video.currentTime) * 100) / 100 });
+    video.currentTime = hole + 0.05;
+    return;
+  }
+  playLog('buffer');
   const began = Date.now();
   const minWait = behindLive() < REBUFFER_MAX_BEHIND ? REBUFFER_MIN_MS : 0;
   video.pause();

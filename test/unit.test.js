@@ -8,7 +8,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'kijkbox-test-'));
 
 const { parseExtinf, parseM3U, classify, xtreamBase } = await import('../server/sources.js');
 const { parseXmltvDate, parseProgramme, decodeXml } = await import('../server/epg.js');
-const { rewriteManifest, withLiveStart, withDiscontinuitySequence, LIVE_DELAY, firstVideoPts } = await import('../server/stream.js');
+const { rewriteManifest, withLiveStart, withDiscontinuitySequence, LIVE_DELAY, firstVideoPts, feedStat } = await import('../server/stream.js');
 
 test('live-afspeellijst: naadnummer blijft kloppen als de naad uit de lijst schuift', () => {
   // Precies wat ffmpeg schrijft: na een herstart een naad, die later bovenaan wegvalt.
@@ -580,4 +580,21 @@ test('Live: meten of beeld en geluid uit elkaar lopen', async () => {
   // Over het overlopen van de teller heen (~26,5 uur): klein verschil, geen 26 uur.
   assert.ok(Math.abs(avDrift({ video: 2 ** 33 - 90000, audio: 90000 }) - 2) < 1e-9);
   assert.equal(avDrift({ video: null, audio: 5 }), 0);
+});
+
+test('Live: onrust bij de provider hooguit één keer per minuut in het logboek', () => {
+  const session = { item: { id: 7 } };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    assert.equal(feedStat(session, {}, 0), null);
+    assert.equal(feedStat(session, { reconnects: 1 }, 10000), null);
+    assert.equal(feedStat(session, { gap: 4200 }, 20000), null);
+    assert.equal(feedStat(session, { dropped: 3 * 1048576 }, 30000), null);
+    assert.equal(feedStat(session, {}, 61000), 'Live item 7: provider 1× opnieuw verbonden in 61 s, langste stilte 4.2 s, 3.0 MB herhaling overgeslagen');
+    // Rustige minuut: niets in het logboek.
+    assert.equal(feedStat(session, { gap: 300 }, 125000), null);
+  } finally {
+    console.log = log;
+  }
 });
