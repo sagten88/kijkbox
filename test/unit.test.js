@@ -598,3 +598,48 @@ test('Live: onrust bij de provider hooguit één keer per minuut in het logboek'
     console.log = log;
   }
 });
+
+test('Nieuw nummer bij de provider: voortgang, uitgekeken en favorieten gaan mee', async () => {
+  const { db } = await import('../server/db.js');
+  const { rescueBeforeDelete, reattachRescued } = await import('../server/rescue.js');
+  const now = Date.now();
+  db.prepare(`INSERT INTO users (id, username, password_hash, role, created_at) VALUES (911, 'nr-kijker', 'x', 'viewer', ?)`).run(now);
+  db.prepare(`INSERT INTO sources (id, name, type, url) VALUES (911, 'Nummertest', 'm3u', 'http://voorbeeld.test/lijst.m3u')`).run();
+  const add = db.prepare(`INSERT INTO items (source_id, ext_key, type, name, name_lc, url, parent_id, season, episode, generation, title_key, lang_rank, year)
+    VALUES (911, ?, ?, ?, '', '', ?, ?, ?, ?, ?, 0, ?) RETURNING id`);
+  // Oud: serie met twee afleveringen en een film, generatie 1.
+  const oldSeries = add.get('series:1', 'series', '┃NL┃ Brooklyn Nine Nine', null, null, null, 1, 'brooklyn nine nine', '').id;
+  const e1 = add.get('episode:1', 'episode', 'S03E06', oldSeries, 3, 6, 0, '', '').id;
+  const e2 = add.get('episode:2', 'episode', 'S03E07', oldSeries, 3, 7, 0, '', '').id;
+  const oldMovie = add.get('movie:1', 'movie', '┃NL┃ Dune (2021)', null, null, null, 1, 'dune', '2021').id;
+  add.get('movie:9', 'movie', 'NL┃ Dune (1984)', null, null, null, 2, 'dune', '1984');
+  const addProgress = db.prepare('INSERT INTO progress (user_id, item_id, position, duration, updated_at, watched) VALUES (911, ?, ?, ?, ?, ?)');
+  addProgress.run(e1, 0, 1280, now - 2000, 1);
+  addProgress.run(e2, 371, 1284, now - 1000, 0);
+  addProgress.run(oldMovie, 600, 9000, now, 0);
+  db.prepare('INSERT INTO favorites (user_id, item_id, created_at) VALUES (911, ?, ?)').run(oldSeries, now);
+
+  // Nieuwe lijst (generatie 2): andere nummers, zelfde titels. Afleveringen nog niet opgehaald.
+  const newSeries = add.get('series:2', 'series', 'NL┃ Brooklyn Nine Nine', null, null, null, 2, 'brooklyn nine nine', '').id;
+  const newMovie = add.get('movie:2', 'movie', 'NL┃ Dune (2021)', null, null, null, 2, 'dune', '2021').id;
+  rescueBeforeDelete(911, 2, now);
+  db.prepare('DELETE FROM items WHERE source_id = 911 AND generation NOT IN (2, 0)').run();
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM progress WHERE user_id = 911').get().n, 0, 'oude voortgang is mee verwijderd');
+
+  assert.deepEqual(reattachRescued(now), [newSeries], 'afleveringen van de nieuwe serie moeten nog worden opgehaald');
+  assert.equal(db.prepare('SELECT position FROM progress WHERE user_id = 911 AND item_id = ?').get(newMovie).position, 600, 'film met hetzelfde jaar');
+  assert.ok(db.prepare('SELECT 1 FROM favorites WHERE user_id = 911 AND item_id = ?').get(newSeries));
+
+  const n6 = add.get('episode:20', 'episode', 'S03E06', newSeries, 3, 6, 0, '', '').id;
+  const n7 = add.get('episode:21', 'episode', 'S03E07', newSeries, 3, 7, 0, '', '').id;
+  assert.deepEqual(reattachRescued(now), []);
+  assert.equal(db.prepare('SELECT watched FROM progress WHERE user_id = 911 AND item_id = ?').get(n6).watched, 1);
+  assert.equal(db.prepare('SELECT position FROM progress WHERE user_id = 911 AND item_id = ?').get(n7).position, 371);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM rescued WHERE user_id = 911').get().n, 0);
+
+  // Wat na 30 dagen nog geen nieuwe versie heeft, vervalt.
+  rescueBeforeDelete(911, 99, now);
+  db.prepare('DELETE FROM items WHERE source_id = 911').run();
+  reattachRescued(now + 31 * 86400 * 1000);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM rescued WHERE user_id = 911').get().n, 0);
+});

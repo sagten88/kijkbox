@@ -46,6 +46,7 @@ const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.8 3.3-5.5 6.5-5.5s5.7 1.7 6.5 5.5"/><path d="M15.5 4.8a3.3 3.3 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.4 3.6 5.2"/>',
 };
 
@@ -2323,9 +2324,15 @@ async function resumeFromPoster(item) {
  * Poster van een film, serie of aflevering. Ben je ermee begonnen (`resume`, of er is voortgang),
  * dan staat er een play-knop in het midden: die hervat meteen. Ernaast klikken opent de detailpagina.
  */
+/** Hoe ver je bent, in procenten: vol als het uitgekeken is (net als bij Netflix). */
+function watchedPercent(item) {
+  if (item.watched) return 100;
+  return item.position && item.duration ? Math.min(100, (item.position / item.duration) * 100) : 0;
+}
+
 function posterCard(item, { resume = false } = {}) {
   const playable = (item.type === 'movie' || item.type === 'episode') && (resume || item.position > 0);
-  const percent = item.position && item.duration ? (item.position / item.duration) * 100 : 0;
+  const percent = watchedPercent(item);
   // Bij een aflevering in "Verder kijken": de serie als titel, de aflevering eronder.
   const title = item.seriesName ? clean(item.seriesName) : clean(item.name);
   const rating = Number(item.rating) > 0 ? `★ ${Number(item.rating).toFixed(1).replace('.0', '')}` : null;
@@ -2676,7 +2683,7 @@ async function detailView(container, id) {
       actions.append(h('button', { class: 'btn primary', onclick: () => start(item, { resume: item.position }) }, icon('play', true), `Verder vanaf ${clock(item.position)}`));
       actions.append(h('button', { class: 'btn', onclick: () => start(item) }, 'Vanaf het begin'));
     } else {
-      actions.append(h('button', { class: 'btn primary', onclick: () => start(item) }, icon('play', true), 'Afspelen'));
+      actions.append(h('button', { class: 'btn primary', onclick: () => start(item) }, icon('play', true), item.watched ? 'Opnieuw kijken' : 'Afspelen'));
     }
   }
   actions.append(star);
@@ -2742,10 +2749,14 @@ async function detailView(container, id) {
     const list = h('div', { class: 'rows' });
     const showSeason = (season) => {
       list.replaceChildren(...item.episodes.filter((e) => (e.season ?? 1) === season).map((e) => {
-        const percent = e.position && e.duration ? (e.position / e.duration) * 100 : 0;
-        return h('div', { class: 'row', 'data-id': e.id },
-          h('button', { class: 'row-main', onclick: () => start(e, { resume: e.position ?? 0 }) },
-            h('div', { class: 'logo-box' }, String(e.episode ?? '')),
+        const percent = watchedPercent(e);
+        return h('div', { class: `row${e.watched ? ' watched' : ''}`, 'data-id': e.id },
+          h('button', {
+            class: 'row-main',
+            title: e.watched ? 'Gezien' : e.position ? `Verder vanaf ${clock(e.position)}` : undefined,
+            onclick: () => start(e, { resume: e.position ?? 0 }),
+          },
+            h('div', { class: 'logo-box' }, e.watched ? icon('check') : String(e.episode ?? '')),
             h('div', { class: 'grow' },
               h('div', { class: 'name ellipsis' }, e.name),
               percent > 0 && h('div', { class: 'meter' }, h('i', { style: `width:${percent}%` })))),

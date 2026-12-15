@@ -7,6 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 const PORT = Number(process.env.MOCK_PORT || 8899);
+// Andere nummers voor de serie en afleveringen, zoals een provider die opnieuw nummert (MOCK_SERIES_ID=32).
+const SERIES_ID = Number(process.env.MOCK_SERIES_ID || 31);
+const EPISODE_ID = SERIES_ID === 31 ? 41 : SERIES_ID * 100;
 const dir = path.join(os.tmpdir(), 'kijkbox-mock');
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 const base = `http://127.0.0.1:${PORT}`;
@@ -119,8 +122,8 @@ function xtream(url) {
     case 'get_vod_categories': return [{ category_id: '2', category_name: 'Xtream Films' }];
     case 'get_vod_streams': return [{ stream_id: 21, name: 'Xtream Film', category_id: '2', container_extension: 'mp4', rating: '7.5', added: '100' }];
     case 'get_series_categories': return [{ category_id: '3', category_name: 'Xtream Series' }];
-    case 'get_series': return [{ series_id: 31, name: 'Xtream Serie', category_id: '3', plot: 'Een testserie.' }];
-    case 'get_series_info': return { info: { plot: 'Een testserie.' }, episodes: { 1: [{ id: 41, episode_num: 1, title: 'Pilot', season: 1, container_extension: 'mp4' }], 2: [{ id: 42, episode_num: 1, title: 'Terug', season: 2, container_extension: 'mkv' }] } };
+    case 'get_series': return [{ series_id: SERIES_ID, name: 'Xtream Serie', category_id: '3', plot: 'Een testserie.' }];
+    case 'get_series_info': return { info: { plot: 'Een testserie.' }, episodes: { 1: [{ id: EPISODE_ID, episode_num: 1, title: 'Pilot', season: 1, container_extension: 'mp4' }, { id: EPISODE_ID + 2, episode_num: 2, title: 'Vervolg', season: 1, container_extension: 'mp4' }], 2: [{ id: EPISODE_ID + 1, episode_num: 1, title: 'Terug', season: 2, container_extension: 'mkv' }] } };
     default: return [];
   }
 }

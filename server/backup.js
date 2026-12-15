@@ -37,7 +37,7 @@ function snapshot() {
     devices: db.prepare('SELECT device_hash, user_id, added_at FROM device_accounts').all(),
     favorites: db.prepare(`SELECT f.user_id, f.created_at, i.source_id, i.ext_key
       FROM favorites f JOIN items i ON i.id = f.item_id`).all(),
-    progress: db.prepare(`SELECT p.user_id, p.position, p.duration, p.updated_at, i.source_id, i.ext_key
+    progress: db.prepare(`SELECT p.user_id, p.position, p.duration, p.updated_at, p.watched, i.source_id, i.ext_key
       FROM progress p JOIN items i ON i.id = p.item_id`).all(),
   };
 }
@@ -89,8 +89,9 @@ const findItem = () => db.prepare('SELECT id FROM items WHERE source_id = ? AND 
 function applyRefs(favorites, progress) {
   const find = findItem();
   const addFav = db.prepare('INSERT OR IGNORE INTO favorites (user_id, item_id, created_at) VALUES (?, ?, ?)');
-  const addProgress = db.prepare(`INSERT INTO progress (user_id, item_id, position, duration, updated_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT (user_id, item_id) DO UPDATE SET position = excluded.position, duration = excluded.duration, updated_at = excluded.updated_at`);
+  const addProgress = db.prepare(`INSERT INTO progress (user_id, item_id, position, duration, updated_at, watched) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, item_id) DO UPDATE SET position = excluded.position, duration = excluded.duration,
+      updated_at = excluded.updated_at, watched = excluded.watched`);
   const users = new Set(db.prepare('SELECT id FROM users').all().map((u) => u.id));
   const missing = { favorites: [], progress: [] };
   for (const f of favorites) {
@@ -102,7 +103,7 @@ function applyRefs(favorites, progress) {
   for (const p of progress) {
     if (!users.has(p.user_id)) continue;
     const item = find.get(p.source_id, String(p.ext_key));
-    if (item) addProgress.run(p.user_id, item.id, Number(p.position) || 0, Number(p.duration) || 0, Number(p.updated_at) || Date.now());
+    if (item) addProgress.run(p.user_id, item.id, Number(p.position) || 0, Number(p.duration) || 0, Number(p.updated_at) || Date.now(), p.watched ? 1 : 0);
     else missing.progress.push(p);
   }
   return missing;

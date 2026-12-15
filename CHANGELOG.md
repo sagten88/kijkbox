@@ -2,6 +2,12 @@
 
 Alle versies van Kijkbox, de nieuwste bovenaan. Dezelfde tekst zie je na een update in Kijkbox zelf.
 
+## 1.8.0 (2026-12-15)
+
+- Bij een serie zie je nu welke afleveringen je al gezien hebt, net als bij Netflix: een volle balk en een vinkje bij wat je hebt uitgekeken, een halve balk bij waar je gebleven bent. Dit geldt voor wat je vanaf nu kijkt.
+- "Verder kijken" en favorieten blijven bewaard als de provider een serie of film een nieuw nummer geeft. Dat gebeurde bij de nachtelijke update van 15 december met Brooklyn Nine-Nine: Kijkbox zag het als een nieuwe serie, en de oude voortgang verdween. Nu zoekt Kijkbox dezelfde titel (en dezelfde aflevering) terug en zet je voortgang daarop.
+- "Uit Verder kijken" haalt een serie uit de lijst, maar laat staan welke afleveringen je gezien hebt.
+
 ## 1.7.4 (2026-11-29)
 
 - Live: geen korte "Bufferen…"-flitsen meer als de provider druk is. Sommige tv's melden dat ze wachten terwijl er nog genoeg video klaarstaat; Kijkbox zette het beeld dan even stil (soms een halve seconde, soms 10 seconden). Nu speelt hij gewoon door en duwt hij het beeld alleen een heel klein stukje vooruit als het echt blijft hangen. Een klein gaatje in de buffer slaat hij over in plaats van te gaan bufferen.

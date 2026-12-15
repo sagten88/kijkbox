@@ -4,6 +4,7 @@ import { db, normalize, recomputeVariants } from './db.js';
 import { langRank, titleKey } from './titles.js';
 import { itemsChanged } from './cache.js';
 import { applyPendingRestore } from './backup.js';
+import { reattachRescued, rescueBeforeDelete } from './rescue.js';
 
 const rankCache = new Map();
 import { releaseYear } from './years.js';
@@ -444,8 +445,21 @@ export async function loadEpisodes(series) {
     }
   }
   await writer.flush();
+  reattachRescued();
 }
 const episodeFetches = new Map();
+
+/**
+ * Bewaarde voortgang en favorieten aan de nieuwe versies koppelen. Voor series waarvan de afleveringen
+ * nog niet binnen zijn, die eerst ophalen (één voor één, de provider staat weinig tegelijk toe).
+ */
+export async function reattachAll() {
+  for (const seriesId of reattachRescued().slice(0, 50)) {
+    const series = db.prepare('SELECT * FROM items WHERE id = ?').get(seriesId);
+    if (series) await loadEpisodes(series).catch(() => {});
+  }
+  reattachRescued();
+}
 
 /** Bewaart het brede achtergrondbeeld uit de info van de provider; '-' betekent: heeft er geen. */
 function saveBackdrop(id, info) {
@@ -512,7 +526,16 @@ export async function refreshSource(id) {
       db.prepare('UPDATE items SET generation = ? WHERE source_id = ? AND type = ? AND generation <> 0').run(generation, id, kind);
     }
     // Oude rijen pas verwijderen als de nieuwe lijst binnen is, zodat favorieten blijven bestaan.
-    db.prepare('DELETE FROM items WHERE source_id = ? AND generation NOT IN (?, 0)').run(id, generation);
+    // Wat erop stond, eerst op titel bewaren: kreeg de titel alleen een nieuw nummer, dan gaat het mee.
+    db.exec('BEGIN');
+    try {
+      rescueBeforeDelete(id, generation);
+      db.prepare('DELETE FROM items WHERE source_id = ? AND generation NOT IN (?, 0)').run(id, generation);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
     recomputeVariants();
     itemsChanged();
     // Favorieten en voortgang uit een teruggezette back-up die op deze bron wachtten.
@@ -522,6 +545,7 @@ export async function refreshSource(id) {
       : '';
     db.prepare(`UPDATE sources SET generation = ?, last_refresh = ?, status = 'ok', last_error = ? WHERE id = ?`)
       .run(generation, Date.now(), warning, id);
+    reattachAll().catch((err) => console.error(`Voortgang koppelen mislukt: ${err.message}`));
   } catch (err) {
     const message = err instanceof UpstreamError ? err.message : 'De bron kon niet worden opgehaald.';
     console.error(`Bron ${id} verversen mislukt: ${err.code ?? err.name}`);

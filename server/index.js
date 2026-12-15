@@ -529,7 +529,9 @@ function dto(row, nowOn) {
     fav: Boolean(row.fav), rating: row.rating || undefined, year: row.year || undefined,
     plot: row.plot || undefined, season: row.season ?? undefined, episode: row.episode ?? undefined,
     parentId: row.parent_id ?? undefined,
-    position: row.position ?? undefined, duration: row.duration ?? undefined,
+    // Uitgekeken: de balk staat vol en er is geen plek om verder te kijken (opnieuw begint bij het begin).
+    position: row.watched ? undefined : row.position ?? undefined, duration: row.duration || undefined,
+    watched: row.watched ? true : undefined,
     backdrop: row.backdrop && row.backdrop !== '-' ? `/api/backdrop/${row.id}` : undefined,
     versions: row.variants > 1 ? row.variants : undefined,
   };
@@ -551,7 +553,7 @@ function currentProgrammes(rows) {
   return found;
 }
 
-const BROWSE_COLUMNS = `i.*, f.user_id IS NOT NULL AS fav, p.position, p.duration`;
+const BROWSE_COLUMNS = `i.*, f.user_id IS NOT NULL AS fav, p.position, p.duration, p.watched`;
 const BROWSE_JOINS = `
   LEFT JOIN favorites f ON f.item_id = i.id AND f.user_id = :user
   LEFT JOIN progress p ON p.item_id = i.id AND p.user_id = :user`;
@@ -806,16 +808,11 @@ app.post('/api/hidden', requireUser, (req, res) => {
 // Wanneer iets als uitgekeken telt: de aftiteling hoeft niemand af te kijken.
 const WATCHED = 0.92;
 const isWatched = (position, duration) => duration > 60 && position >= duration * WATCHED;
+const REWATCH_AFTER = 60;
 
 // Volgorde van afleveringen binnen een serie: eerst seizoen, dan aflevering.
 const EPISODE_KEY = '(COALESCE(season, 0) * 10000 + COALESCE(episode, 0))';
 const episodeKey = (item) => (item.season ?? 0) * 10000 + (item.episode ?? 0);
-
-/** Wie verder kijkt in een serie, is klaar met de afleveringen daarvoor. */
-function clearEarlierEpisodes(userId, item) {
-  db.prepare(`DELETE FROM progress WHERE user_id = ? AND item_id IN
-    (SELECT id FROM items WHERE parent_id = ? AND ${EPISODE_KEY} < ?)`).run(userId, item.parent_id, episodeKey(item));
-}
 
 /** Na een uitgekeken aflevering staat de volgende klaar in "Verder kijken", vanaf het begin. */
 function queueNextEpisode(userId, item) {
@@ -830,7 +827,7 @@ app.get('/api/continue', requireUser, (req, res) => {
   const rows = db.prepare(`SELECT ${BROWSE_COLUMNS}, s.name AS series_name, s.logo AS series_logo FROM progress p2
     JOIN items i ON i.id = p2.item_id ${BROWSE_JOINS}
     LEFT JOIN items s ON s.id = i.parent_id
-    WHERE p2.user_id = :user AND NOT (p2.duration > 60 AND p2.position >= p2.duration * ${WATCHED})
+    WHERE p2.user_id = :user AND p2.watched = 0 AND NOT (p2.duration > 60 AND p2.position >= p2.duration * ${WATCHED})
     ORDER BY p2.updated_at DESC LIMIT 200`).all({ user: req.user.id });
   // Per serie alleen de aflevering waar je het laatst mee bezig was.
   const seen = new Set();
@@ -933,34 +930,39 @@ app.post('/api/progress/:id', requireUser, (req, res) => {
   const id = Number(req.params.id);
   const { position, duration, finished } = req.body ?? {};
   const item = db.prepare('SELECT id, parent_id, season, episode FROM items WHERE id = ?').get(id);
-  if (finished || isWatched(Number(position), Number(duration))) {
-    db.prepare('DELETE FROM progress WHERE user_id = ? AND item_id = ?').run(req.user.id, id);
-    if (item?.parent_id) {
-      clearEarlierEpisodes(req.user.id, item);
-      queueNextEpisode(req.user.id, item);
-    }
-    return res.json({ ok: true });
-  }
-  if (item?.parent_id) clearEarlierEpisodes(req.user.id, item);
-  if (!Number.isFinite(position) || position < 0) return res.status(400).json({ error: 'Ongeldige positie.' });
   if (!db.prepare(`SELECT 1 FROM items WHERE id = ? AND type IN ('movie', 'episode')`).get(id)) {
     return res.status(404).json({ error: 'Niet gevonden.' });
   }
+  const length = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  if (finished || isWatched(Number(position), Number(duration))) {
+    // Uitgekeken blijft bewaard: zo staat de balk onder de aflevering vol, net als bij Netflix.
+    db.prepare(`INSERT INTO progress (user_id, item_id, position, duration, updated_at, watched) VALUES (?, ?, 0, ?, ?, 1)
+      ON CONFLICT (user_id, item_id) DO UPDATE SET position = 0, duration = MAX(progress.duration, excluded.duration),
+        updated_at = excluded.updated_at, watched = 1`).run(req.user.id, id, length, now());
+    if (item?.parent_id) queueNextEpisode(req.user.id, item);
+    return res.json({ ok: true });
+  }
+  if (!Number.isFinite(position) || position < 0) return res.status(400).json({ error: 'Ongeldige positie.' });
+  // Iets dat al uitgekeken was, telt pas weer als "bezig" na een minuut opnieuw kijken. Even openen
+  // en weer sluiten laat de volle balk staan.
   db.prepare(`INSERT INTO progress (user_id, item_id, position, duration, updated_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT (user_id, item_id) DO UPDATE SET position = excluded.position, duration = excluded.duration, updated_at = excluded.updated_at`)
-    .run(req.user.id, id, position, Number.isFinite(duration) ? duration : 0, now());
+    ON CONFLICT (user_id, item_id) DO UPDATE SET position = excluded.position, duration = excluded.duration,
+      updated_at = excluded.updated_at, watched = 0
+    WHERE progress.watched = 0 OR excluded.position >= ${REWATCH_AFTER}`)
+    .run(req.user.id, id, position, length, now());
   res.json({ ok: true });
 });
 
-// Handmatig uit "Verder kijken" halen. Bij een aflevering gaat de hele serie eruit.
+// Handmatig uit "Verder kijken" halen. Bij een aflevering gaat de hele serie eruit; wat uitgekeken
+// is, blijft als uitgekeken staan.
 app.delete('/api/progress/:id', requireUser, (req, res) => {
   const item = db.prepare('SELECT id, parent_id FROM items WHERE id = ?').get(Number(req.params.id));
   if (!item) return res.status(404).json({ error: 'Niet gevonden.' });
   if (item.parent_id) {
-    db.prepare('DELETE FROM progress WHERE user_id = ? AND item_id IN (SELECT id FROM items WHERE parent_id = ?)')
+    db.prepare('DELETE FROM progress WHERE user_id = ? AND watched = 0 AND item_id IN (SELECT id FROM items WHERE parent_id = ?)')
       .run(req.user.id, item.parent_id);
   } else {
-    db.prepare('DELETE FROM progress WHERE user_id = ? AND item_id = ?').run(req.user.id, item.id);
+    db.prepare('DELETE FROM progress WHERE user_id = ? AND watched = 0 AND item_id = ?').run(req.user.id, item.id);
   }
   res.json({ ok: true });
 });

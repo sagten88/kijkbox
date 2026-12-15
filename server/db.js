@@ -181,6 +181,29 @@ if (db.prepare('PRAGMA user_version').get().user_version < 6) {
     PRAGMA user_version = 6;
   `);
 }
+// Versie 7: uitgekeken blijft bewaard (de balk onder een aflevering staat dan vol), en voortgang en
+// favorieten overleven het als de provider een film of serie opnieuw nummert (zie rescue.js).
+if (db.prepare('PRAGMA user_version').get().user_version < 7) {
+  db.exec(`
+    ALTER TABLE progress ADD COLUMN watched INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS rescued (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      what TEXT NOT NULL CHECK (what IN ('progress', 'favorite')),
+      type TEXT NOT NULL CHECK (type IN ('movie', 'series', 'episode')),
+      title_key TEXT NOT NULL,
+      year TEXT NOT NULL DEFAULT '',
+      season INTEGER,
+      episode INTEGER,
+      lang_rank INTEGER NOT NULL DEFAULT 0,
+      position REAL NOT NULL DEFAULT 0,
+      duration REAL NOT NULL DEFAULT 0,
+      watched INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      lost_at INTEGER NOT NULL
+    );
+    PRAGMA user_version = 7;
+  `);
+}
 db.exec(`
 CREATE INDEX IF NOT EXISTS items_by_title ON items(type, title_key, lang_rank);
 CREATE INDEX IF NOT EXISTS items_primary ON items(type, is_primary, sort);
