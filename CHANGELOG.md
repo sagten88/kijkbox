@@ -2,6 +2,10 @@
 
 Alle versies van Kijkbox, de nieuwste bovenaan. Dezelfde tekst zie je na een update in Kijkbox zelf.
 
+## 1.8.1 (2026-12-15)
+
+- Tv: als je met de afstandsbediening op OK drukt in een tekstveld (zoeken, inloggen), vraagt Kijkbox de tv nu zelf om het schermtoetsenbord. Nieuwere versies van Google TV openden het niet meer vanzelf en toonden alleen de melding "Gebruik het toetsenbord op je mobiele apparaat".
+
 ## 1.8.0 (2026-12-15)
 
 - Bij een serie zie je nu welke afleveringen je al gezien hebt, net als bij Netflix: een volle balk en een vinkje bij wat je hebt uitgekeken, een halve balk bij waar je gebleven bent. Dit geldt voor wat je vanaf nu kijkt.

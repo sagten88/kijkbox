@@ -4160,6 +4160,9 @@ function tvLockField(el) {
   if (el.dataset.tvEditing) return;
   el.readOnly = true;
   el.dataset.tvLocked = '1';
+  // Het toetsenbord zelf openen (zie tvUnlockField), niet vanzelf bij langs navigeren.
+  // Kent de tv dit niet, dan doet het niets en werkt het zoals altijd.
+  el.setAttribute('virtualkeyboardpolicy', 'manual');
 }
 
 function tvUnlockField(el) {
@@ -4168,6 +4171,13 @@ function tvUnlockField(el) {
   // Opnieuw selecteren, zodat Android het toetsenbord nu wel opent.
   el.blur();
   el.focus();
+  // Nieuwere versies van Google TV openen het schermtoetsenbord niet meer vanzelf bij focus(): ze tonen
+  // alleen de melding "Gebruik het toetsenbord op je mobiele apparaat". Daarom er expliciet om vragen.
+  try {
+    navigator.virtualKeyboard?.show();
+  } catch {
+    /* oudere tv: het toetsenbord opent via focus() */
+  }
 }
 
 if (TV) {
