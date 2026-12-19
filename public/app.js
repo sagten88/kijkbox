@@ -1127,7 +1127,7 @@ function updateNowBar(item) {
   }
   stageInfo.replaceChildren();
   renderTogether();
-  if (item.type === 'episode' && item.parentId) {
+  if (item.type === 'episode' && item.parentId && !TV) {
     // Onder de speler: de andere afleveringen en seizoenen van deze serie.
     api('GET', `/api/items/${item.parentId}`).then((series) => {
       if (player.item?.id !== item.id || !series.episodes?.length) return;
@@ -4035,8 +4035,9 @@ function tvClosePlayer() {
   const id = player.item?.id;
   stopPlayback();
   stage.classList.remove('show-bar');
-  const row = document.querySelector(`.row[data-id="${id}"] .row-main, .tile[data-id="${id}"], .live-tile[data-id="${id}"]`);
-  if (row) tvFocus(row);
+  // Alleen op de pagina zelf zoeken: de afleveringen onder de speler zijn op de tv verborgen.
+  const row = viewEl?.querySelector(`.row[data-id="${id}"] .row-main, .tile[data-id="${id}"], .live-tile[data-id="${id}"]`);
+  if (row && isShown(row)) tvFocus(row);
   else tvFocusDefault();
 }
 

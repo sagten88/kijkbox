@@ -2,6 +2,11 @@
 
 Alle versies van Kijkbox, de nieuwste bovenaan. Dezelfde tekst zie je na een update in Kijkbox zelf.
 
+## 1.8.3 (2026-12-19)
+
+- Beeld en bedieningsknoppen verdwenen op laptop en iPad als je een serie met veel afleveringen startte: de nieuwe lijst onder de speler drukte het beeld weg. De speler houdt nu zijn plek en de lijst scrolt apart.
+- Tv: na het sluiten van een aflevering staat de selectie weer gewoon op de pagina.
+
 ## 1.8.2 (2026-12-19)
 
 - Onder de speler staan nu ook de andere seizoenen en afleveringen van de serie die je kijkt, met vinkjes en voortgangsbalken. Ook als je via Verder kijken begint. De aflevering die speelt is gemarkeerd.
