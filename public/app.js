@@ -2496,7 +2496,7 @@ async function homeView(container) {
       channels.map((item) => channelTile(item, item.id === last?.id ? 'Laatst gekeken' : null)))));
   }
   if (media.length) page.append(shelf('Mijn films en series', h('div', { class: 'shelf-row' }, media.map(posterCard))));
-  if (!page.childElementCount) {
+  if (!continuing.length && !channels.length && !media.length) {
     page.append(h('div', { class: 'empty' },
       h('p', {}, 'Hier verschijnt wat je aan het kijken bent, je laatste zender en je favorieten. Kies de ster bij een zender, film of serie om hem hier te bewaren.'),
       h('div', { class: 'actions' },
@@ -3830,7 +3830,9 @@ function tvFocusDefault() {
       return tvFocus(found);
     }
   }
-  tvWaitingFor = [...scope.querySelectorAll(FOCUSABLE)].find(isShown) ?? null;
+  // Staat er op de pagina niets om te kiezen, dan het menu. Anders is er niets geselecteerd en zit je vast.
+  tvWaitingFor = [...scope.querySelectorAll(FOCUSABLE)].find(isShown)
+    ?? document.querySelector('.nav a.active:not(.nav-profile)') ?? document.querySelector('.nav a');
   return tvFocus(tvWaitingFor);
 }
 

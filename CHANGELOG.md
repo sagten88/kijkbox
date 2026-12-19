@@ -2,6 +2,11 @@
 
 Alle versies van Kijkbox, de nieuwste bovenaan. Dezelfde tekst zie je na een update in Kijkbox zelf.
 
+## 1.8.4 (2026-12-19)
+
+- Tv: met een account dat nog niets had gekeken, was Home leeg en deed de afstandsbediening niets meer. Is er op een pagina niets te kiezen, dan staat de selectie nu op het menu.
+- Een lege Home toont weer de uitleg met de knoppen Naar Live en Naar Series.
+
 ## 1.8.3 (2026-12-19)
 
 - Beeld en bedieningsknoppen verdwenen op laptop en iPad als je een serie met veel afleveringen startte: de nieuwe lijst onder de speler drukte het beeld weg. De speler houdt nu zijn plek en de lijst scrolt apart.
