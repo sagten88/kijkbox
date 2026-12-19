@@ -2,6 +2,12 @@
 
 Alle versies van Kijkbox, de nieuwste bovenaan. Dezelfde tekst zie je na een update in Kijkbox zelf.
 
+## 1.8.2 (2026-12-19)
+
+- Onder de speler staan nu ook de andere seizoenen en afleveringen van de serie die je kijkt, met vinkjes en voortgangsbalken. Ook als je via Verder kijken begint. De aflevering die speelt is gemarkeerd.
+- Tv: OK in een tekstveld (zoeken, inloggen) opent nu een eigen toetsenbord van Kijkbox, dat je met de pijltjes bedient. Het werkt op elke tv, ook als het toetsenbord van de tv zelf niet in beeld komt. Liever typen met de tv of je telefoon? Kies dan "Tv-toetsenbord".
+- Het zoekveld bij Films en Series was te smal als de bron geen landen heeft.
+
 ## 1.8.1 (2026-12-15)
 
 - Tv: als je met de afstandsbediening op OK drukt in een tekstveld (zoeken, inloggen), vraagt Kijkbox de tv nu zelf om het schermtoetsenbord. Nieuwere versies van Google TV openden het niet meer vanzelf en toonden alleen de melding "Gebruik het toetsenbord op je mobiele apparaat".

@@ -1127,6 +1127,17 @@ function updateNowBar(item) {
   }
   stageInfo.replaceChildren();
   renderTogether();
+  if (item.type === 'episode' && item.parentId) {
+    // Onder de speler: de andere afleveringen en seizoenen van deze serie.
+    api('GET', `/api/items/${item.parentId}`).then((series) => {
+      if (player.item?.id !== item.id || !series.episodes?.length) return;
+      stageInfo.replaceChildren(h('div', { class: 'stage-episodes' },
+        h('div', { class: 'stage-episodes-title' }, clean(series.name)),
+        ...episodeBrowser(series.episodes, item)));
+      markPlaying();
+      stageInfo.querySelector('.row.playing')?.scrollIntoView({ block: 'nearest' });
+    }).catch(() => {});
+  }
   if (live) {
     api('GET', `/api/items/${item.id}`).then(({ programmes = [] }) => {
       if (player.item?.id !== item.id) return;
@@ -2745,44 +2756,52 @@ async function detailView(container, id) {
 
   if (item.type === 'series') {
     if (item.episodeError) page.append(h('p', { class: 'error' }, item.episodeError));
-    const seasons = [...new Set(item.episodes.map((e) => e.season ?? 1))];
-    const list = h('div', { class: 'rows' });
-    const showSeason = (season) => {
-      list.replaceChildren(...item.episodes.filter((e) => (e.season ?? 1) === season).map((e) => {
-        const percent = watchedPercent(e);
-        return h('div', { class: `row${e.watched ? ' watched' : ''}`, 'data-id': e.id },
-          h('button', {
-            class: 'row-main',
-            title: e.watched ? 'Gezien' : e.position ? `Verder vanaf ${clock(e.position)}` : undefined,
-            onclick: () => start(e, { resume: e.position ?? 0 }),
-          },
-            h('div', { class: 'logo-box' }, e.watched ? icon('check') : String(e.episode ?? '')),
-            h('div', { class: 'grow' },
-              h('div', { class: 'name ellipsis' }, e.name),
-              percent > 0 && h('div', { class: 'meter' }, h('i', { style: `width:${percent}%` })))),
-          state.downloads && !TV && h('button', {
-            class: 'icon-btn row-dl', 'aria-label': `${e.name} downloaden`, title: 'Downloaden',
-            onclick: () => downloadItem(e),
-          }, icon('download')));
-      }));
-      markPlaying();
-    };
-    const tabs = h('div', { class: 'seasons' }, seasons.map((season, index) => h('button', {
-      class: index === 0 ? 'active' : '',
-      onclick: (e) => {
-        tabs.querySelector('.active')?.classList.remove('active');
-        e.currentTarget.classList.add('active');
-        showSeason(season);
-      },
-    }, `Seizoen ${season}`)));
-    if (seasons.length > 1) page.append(tabs);
-    page.append(list);
-    if (seasons.length) showSeason(seasons[0]);
-    else page.append(h('p', { class: 'muted' }, 'Geen afleveringen gevonden.'));
+    page.append(...episodeBrowser(item.episodes));
   }
   container.replaceChildren(page);
 }
 
+
+/**
+ * Seizoenknoppen en afleveringen van een serie, met gezien-vinkje en voortgangsbalk.
+ * Gebruikt op de seriepagina en onder de speler. `current` = de aflevering die nu speelt.
+ */
+function episodeBrowser(episodes, current = null) {
+  const seasons = [...new Set(episodes.map((e) => e.season ?? 1))];
+  if (!seasons.length) return [h('p', { class: 'muted' }, 'Geen afleveringen gevonden.')];
+  const list = h('div', { class: 'rows' });
+  const showSeason = (season) => {
+    list.replaceChildren(...episodes.filter((e) => (e.season ?? 1) === season).map((e) => {
+      const percent = watchedPercent(e);
+      return h('div', { class: `row${e.watched ? ' watched' : ''}`, 'data-id': e.id },
+        h('button', {
+          class: 'row-main',
+          title: e.watched ? 'Gezien' : e.position ? `Verder vanaf ${clock(e.position)}` : undefined,
+          onclick: () => start(e, { resume: e.position ?? 0 }),
+        },
+          h('div', { class: 'logo-box' }, e.watched ? icon('check') : String(e.episode ?? '')),
+          h('div', { class: 'grow' },
+            h('div', { class: 'name ellipsis' }, e.name),
+            percent > 0 && h('div', { class: 'meter' }, h('i', { style: `width:${percent}%` })))),
+        state.downloads && !TV && h('button', {
+          class: 'icon-btn row-dl', 'aria-label': `${e.name} downloaden`, title: 'Downloaden',
+          onclick: () => downloadItem(e),
+        }, icon('download')));
+    }));
+    markPlaying();
+  };
+  const first = current && seasons.includes(current.season ?? 1) ? (current.season ?? 1) : seasons[0];
+  const tabs = h('div', { class: 'seasons' }, seasons.map((season) => h('button', {
+    class: season === first ? 'active' : '',
+    onclick: (e) => {
+      tabs.querySelector('.active')?.classList.remove('active');
+      e.currentTarget.classList.add('active');
+      showSeason(season);
+    },
+  }, `Seizoen ${season}`)));
+  showSeason(first);
+  return seasons.length > 1 ? [tabs, list] : [list];
+}
 
 async function guideView(container) {
   const first = await loadLiveFilters();
@@ -4127,6 +4146,10 @@ function tvBack() {
     tvClosePlayer();
     return true;
   }
+  if (tvKeyboard) {
+    tvKeyboard.close();
+    return true;
+  }
   const active = document.activeElement;
   if (active?.matches?.('input, textarea')) {
     active.blur();
@@ -4153,34 +4176,142 @@ window.kijkboxKey = (name) => {
 };
 
 // Op de tv opent een tekstveld anders meteen het schermtoetsenbord zodra je erlangs navigeert.
-// Daarom staan tekstvelden op "alleen lezen" tot je er OK op drukt.
-const TEXT_FIELD = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=submit]), textarea';
+// Daarom staan tekstvelden op "alleen lezen". Met OK open je het toetsenbord van Kijkbox zelf: dat van
+// de tv komt bij sommige toestellen niet in beeld (alleen een melding om je telefoon te gebruiken).
+const TEXT_FIELD = ['hidden', 'checkbox', 'radio', 'file', 'submit', 'range', 'color']
+  .reduce((selector, type) => `${selector}:not([type=${type}])`, 'input') + ', textarea';
 
 function tvLockField(el) {
   if (el.dataset.tvEditing) return;
   el.readOnly = true;
   el.dataset.tvLocked = '1';
-  // Het toetsenbord zelf openen (zie tvUnlockField), niet vanzelf bij langs navigeren.
-  // Kent de tv dit niet, dan doet het niets en werkt het zoals altijd.
-  el.setAttribute('virtualkeyboardpolicy', 'manual');
 }
 
+/** Typen met het toetsenbord van de tv (of je telefoon) in plaats van dat van Kijkbox. */
 function tvUnlockField(el) {
   el.readOnly = false;
   el.dataset.tvEditing = '1';
   // Opnieuw selecteren, zodat Android het toetsenbord nu wel opent.
   el.blur();
   el.focus();
-  // Nieuwere versies van Google TV openen het schermtoetsenbord niet meer vanzelf bij focus(): ze tonen
-  // alleen de melding "Gebruik het toetsenbord op je mobiele apparaat". Daarom er expliciet om vragen.
-  try {
-    navigator.virtualKeyboard?.show();
-  } catch {
-    /* oudere tv: het toetsenbord opent via focus() */
+}
+
+const KEY_ROWS = {
+  letters: ['1234567890', 'qwertyuiop', 'asdfghjkl@', 'zxcvbnm.-_'],
+  symbols: ['1234567890', '!?#$%^&*()', '+=/\\|:;\'"~', ',<>[]{}€`§'],
+};
+let tvKeyboard = null; // { el, box, close, press }
+
+function tvOpenKeyboard(el) {
+  tvKeyboard?.close();
+  const secret = el.type === 'password';
+  const before = el.value;
+  let shift = false;
+  let symbols = false;
+  let reveal = false;
+
+  const text = h('div', { class: 'tv-kb-text', 'aria-live': 'polite' });
+  const keys = h('div', { class: 'tv-kb-keys' });
+  const label = el.getAttribute('aria-label') || el.placeholder || el.closest('label')?.firstChild?.textContent || 'Tekst';
+  const box = h('div', { class: 'tv-kb', role: 'dialog', 'aria-label': `Toetsenbord: ${label}` },
+    h('div', { class: 'tv-kb-head' }, h('span', { class: 'muted small' }, label), text), keys);
+
+  const showText = () => {
+    text.textContent = secret && !reveal ? '•'.repeat(el.value.length) : el.value;
+    text.scrollLeft = text.scrollWidth;
+  };
+  const setValue = (value) => {
+    if (el.maxLength >= 0 && value.length > el.maxLength) return;
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    showText();
+  };
+  const type = (char) => {
+    setValue(el.value + char);
+    if (shift) {
+      shift = false;
+      draw();
+    }
+  };
+  const erase = () => setValue([...el.value].slice(0, -1).join(''));
+  const close = () => {
+    if (tvKeyboard?.box !== box) return;
+    tvKeyboard = null;
+    box.remove();
+    if (el.value !== before) el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (el.isConnected) tvFocus(el);
+    else tvFocusDefault();
+  };
+  const key = (name, content, onclick, cls = '') => h('button', {
+    type: 'button', class: `tv-key ${cls}`, 'data-key': name, onclick,
+  }, content);
+
+  function draw() {
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const rows = KEY_ROWS[symbols ? 'symbols' : 'letters'].map((row, r) => h('div', { class: 'tv-kb-row' },
+      [...row].map((char, c) => {
+        const value = shift ? char.toUpperCase() : char;
+        return key(`${r}-${c}`, value, () => type(value));
+      })));
+    rows.push(h('div', { class: 'tv-kb-row' },
+      key('shift', 'Aa', () => { shift = !shift; draw(); }, shift ? 'on' : ''),
+      key('symbols', symbols ? 'abc' : '#+=', () => { symbols = !symbols; draw(); }),
+      key('space', 'Spatie', () => type(' '), 'wide'),
+      key('erase', 'Wis', erase),
+      key('clear', 'Alles wissen', () => setValue('')),
+      secret && key('reveal', reveal ? 'Verberg' : 'Toon', () => { reveal = !reveal; draw(); }),
+      key('system', 'Tv-toetsenbord', () => { close(); tvUnlockField(el); }),
+      key('done', 'Klaar', close, 'primary')));
+    keys.replaceChildren(...rows);
+    showText();
+    const target = focused && keys.querySelector(`[data-key="${focused}"]`);
+    (target || keys.querySelector('[data-key="1-0"]')).focus({ preventScroll: true });
   }
+
+  /** Pijltjes blijven binnen het toetsenbord; links en rechts lopen rond. */
+  const move = (direction) => {
+    const current = document.activeElement;
+    const rows = [...keys.children];
+    const r = rows.findIndex((row) => row.contains(current));
+    if (r < 0) return keys.querySelector('[data-key="1-0"]').focus({ preventScroll: true });
+    const row = [...rows[r].children];
+    if (direction === 'left' || direction === 'right') {
+      const step = direction === 'left' ? -1 : 1;
+      return row[(row.indexOf(current) + step + row.length) % row.length].focus({ preventScroll: true });
+    }
+    const next = rows[r + (direction === 'up' ? -1 : 1)];
+    if (!next) return;
+    const at = current.getBoundingClientRect();
+    const middle = at.left + at.width / 2;
+    const distance = (button) => {
+      const rect = button.getBoundingClientRect();
+      return Math.max(rect.left - middle, middle - rect.right, 0);
+    };
+    [...next.children].reduce((best, button) => (distance(button) < distance(best) ? button : best)).focus({ preventScroll: true });
+  };
+
+  /** Een toets van de afstandsbediening, of van een los toetsenbord. */
+  const press = (event) => {
+    const direction = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[event.key];
+    if (direction) move(direction);
+    else if (event.key === 'Enter') {
+      // Ingedrukt houden herhaalt alleen het wissen, zodat je niet per ongeluk "qqqq" typt.
+      if (!event.repeat || document.activeElement?.dataset.key === 'erase') document.activeElement?.click();
+    } else if (event.key === 'Backspace') erase();
+    else if (BACK_KEYS.has(event.key)) close();
+    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) type(event.key);
+    else return;
+    event.preventDefault();
+  };
+
+  tvKeyboard = { el, box, close, press };
+  document.body.append(box);
+  draw();
 }
 
 if (TV) {
+  window.addEventListener('hashchange', () => tvKeyboard?.close());
+
   new MutationObserver(() => {
     for (const el of document.querySelectorAll(TEXT_FIELD)) if (!el.dataset.tvLocked) tvLockField(el);
   }).observe(document.body, { childList: true, subtree: true });
@@ -4198,15 +4329,17 @@ if (TV) {
 
   document.addEventListener('keydown', (event) => {
     if (stage.classList.contains('active')) {
+      tvKeyboard?.close();
       if (tvPlayerKey(event.key)) event.preventDefault();
       return;
     }
+    if (tvKeyboard) return tvKeyboard.press(event);
     if (event.key === 'Enter' && event.target.matches?.(TEXT_FIELD) && event.target.readOnly) {
       event.preventDefault();
-      tvUnlockField(event.target);
+      if (!event.repeat) tvOpenKeyboard(event.target);
       return;
     }
-    const typing = event.target.matches?.('input, textarea') && !event.target.readOnly;
+    const typing = event.target.matches?.(TEXT_FIELD) && !event.target.readOnly;
     const direction = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[event.key];
     if (direction) {
       if (typing && (direction === 'left' || direction === 'right')) return;
